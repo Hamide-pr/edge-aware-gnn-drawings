@@ -1,94 +1,152 @@
 # Edge-aware graph neural networks for line-level segmentation of mechanical drawings
 
-Code for the paper:
+This repository contains the code for the paper *Edge-aware graph neural networks for line-level
+segmentation of mechanical drawings*.
 
-> H. Pourrasoul Ouzi, M. Jonsson, M. Tarkian. *Edge-aware graph neural networks for line-level
-> segmentation of mechanical drawings.* Advanced Engineering Informatics (under review).
-
-A raster drawing is converted into traces (line pieces between junctions and corners), the traces
-are connected in a graph with junction, continuation and context edges, and every trace is
-classified with a graph neural network. GINE, which uses edge features, is compared with
+The method classifies every line of a raster mechanical drawing into semantic classes, such as
+geometry, dimensions, centre lines, bend lines and notes. The drawing is first converted into
+**traces** (line pieces between junctions and corners). The traces are then connected in a
+**trace graph**, and each trace is classified with a **graph neural network** (GNN). The proposed
+model, GINE, uses edge features that describe how two traces are related. It is compared with
 GraphSAGE (the network type of EDGNet), GATv2 and GPS.
 
-**Data.** The drawings used in the paper are confidential and are not included, and neither are
-the traces, graphs, labels, data split or trained models derived from them.
+---
+
+## Contents
+
+1. [Pipeline](#pipeline)
+2. [Repository structure](#repository-structure)
+3. [Installation](#installation)
+4. [Data](#data)
+5. [Usage](#usage)
+6. [Licence](#licence)
+
+---
+
+## Pipeline
+
+| Step | What it does | Script | Output |
+|---|---|---|---|
+| 1. Preprocessing | Renders the PDF, binarises and thins it, repairs the junctions | `core/tracing/run_thinning.py` | `output/skeletons` |
+| 2. Tracing | Splits the skeleton into traces | `core/tracing/run_tracing.py` | `output/traces` |
+| 3. Graph construction | Builds the trace graph: 30 node features, 3 edge types, 14 edge features | `core/graph/run_build_graph.py` | `output/graphs` |
+| 4. Labelling | Transfers class labels from the DXF layers to the traces | `core/labelling/run_label_batch.py` | `output/labels` |
+| 5. Review | Imports the labels corrected by hand | `core/labelling/import_reviewed_labels.py` | `output/labels` |
+| 6. Learning | Trains, tunes and evaluates the GNNs | `model_learning/<MODEL>/run.py` | `model_learning/<MODEL>/experiments` |
+
+Steps 4 and 5 are only needed to create training labels. DXF files are never used as model input.
+
+---
+
+## Repository structure
+
+```
+.
+├── core/
+│   ├── tracing/          # steps 1-2: preprocessing and tracing
+│   ├── graph/            # step 3: trace graph construction
+│   ├── labelling/        # steps 4-5: labels from DXF layers and manual review
+│   └── label_schema.py   # label classes and DXF layer names
+├── model_learning/
+│   ├── shared/           # data loading, split, tasks, features, metrics
+│   ├── GINE/             # proposed model
+│   ├── GraphSAGE/        # baseline (network type of EDGNet)
+│   ├── GATv2/            # attention model
+│   └── GPS/              # graph transformer
+├── requirements.txt
+└── LICENSE
+```
+
+Each model folder has the same files: `settings.py` (all settings), `run.py` (launcher),
+`model.py`, `train.py`, `tune.py`, `study.py`, `evaluate.py` and `plots.py`.
+
+---
 
 ## Installation
 
-Python 3.10 or newer and an NVIDIA GPU with CUDA are needed: thinning and tracing run on the GPU
-(graph construction and labelling can also run on the CPU with `USE_GPU = False`).
+**Requirements:** Python 3.10 or newer and an NVIDIA GPU with CUDA. Preprocessing and tracing run on
+the GPU. Graph construction and labelling can also run on the CPU (`USE_GPU = False`).
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Install CuPy, PyTorch and PyTorch Geometric for your CUDA version, following their installation
-guides.
+Install CuPy, PyTorch and PyTorch Geometric for your CUDA version, following their own
+installation guides.
 
-## Folder structure
+---
+
+## Data
+
+The drawings used in the paper are confidential and are **not included**, and neither is
+anything derived from them (traces, graphs, labels, data split, results or trained models).
+
+To use your own drawings, place them as follows:
 
 ```
-core/
-  tracing/      Step 1-2: rendering, binarisation, thinning, junction repair, tracing
-  graph/        Step 3:   trace graph (30 node features, 3 edge types, 14 edge features)
-  labelling/    Step 4-5: labels from DXF layers, manual review, import of reviewed labels
-  label_schema.py         label classes and DXF layer names
-model_learning/
-  shared/       data loading, split, tasks (20/16/3/2 classes), features, metrics
-  GINE/  GraphSAGE/  GATv2/  GPS/     one folder per model (settings.py, run.py, ...)
-data/           your drawings (not included)
-  PDFs/<part>.pdf
-  DXFs/<part>.DXF          only needed for labelling
-output/         created by the scripts
+data/
+├── PDFs/   <part>.pdf    # drawings (one or more pages)
+└── DXFs/   <part>.DXF    # only needed for labelling (step 4)
 ```
+
+For pages after the first one, name the DXF files `<part>_page<N>.DXF`.
+
+The DXF layer names in `core/label_schema.py` (`LAYER_CLASS`) follow the layer convention of the
+drawings used in the paper. Adapt them to your own files.
+
+---
 
 ## Usage
 
-All commands are run from the project folder. The settings are at the top of each script
-(or in `settings.py` for the models).
+All commands are run from the project folder. The settings of each script are at the top of the
+file.
+
+### From drawing to trace graph
 
 ```bash
-# 1. Render, binarise, thin and repair junctions   -> output/skeletons
-python -m core.tracing.run_thinning
-# 2. Trace extraction                               -> output/traces
-python -m core.tracing.run_tracing
-# 3. Trace graphs                                   -> output/graphs
-python -m core.graph.run_build_graph
-python -m core.graph.run_inspect_graph             # optional HTML viewer
-# 4. Labels from the DXF layers                     -> output/labels
-python -m core.labelling.run_label_batch
-# 5. Review the labels in each page's annotations.html (in output/labels), save the exported
-#    reviewed_labels_multilabel.json in the same folder, then
+python -m core.tracing.run_thinning        # step 1
+python -m core.tracing.run_tracing         # step 2
+python -m core.graph.run_build_graph       # step 3
+python -m core.graph.run_inspect_graph     # optional: view the graphs in the browser
+```
+
+### Labels
+
+```bash
+python -m core.labelling.run_label_batch   # step 4
+```
+
+Step 4 creates an `annotations.html` file for each page in `output/labels`. Open it in a browser,
+correct the labels and export `reviewed_labels_multilabel.json` into the same folder. Then import
+the reviewed labels:
+
+```bash
 python -m core.labelling.import_reviewed_labels --batch-root output/labels --graph-root output/graphs
 ```
 
-The layer names in `core/label_schema.py` (`LAYER_CLASS`) follow the CAD layer convention of
-the drawings used in the paper. Adapt them to your own DXF files.
+### Training and evaluation
 
-### Models
-
-Set `ACTION` in `model_learning/<MODEL>/settings.py` and run, e.g.
+Each model is controlled by `ACTION` and `TASK` in its `settings.py`. Set them, then run:
 
 ```bash
 python -m model_learning.GINE.run
 ```
 
-1. In the GINE folder: `'stats'`, then `'prepare'` (the split is made once and shared by all models).
-2. In each model folder: `'check'`, then `'auto'` (tuning, seed studies, ablations and plots for
-   each task; the test set is not used).
-3. At the end: `'test'` (final test evaluation) and `'visualize'`.
+The tasks are `16classes`, `20classes`, `3classes` and `2classes`.
 
-## Citation
+| Order | Where | `ACTION` | What it does |
+|---|---|---|---|
+| 1 | GINE | `'stats'` | Class counts |
+| 2 | GINE | `'prepare'` | Training/validation/test split, shared by all models (run once) |
+| 3 | each model | `'check'` | Short test run |
+| 4 | each model | `'auto'` | Tuning, learning curves, ablations and plots, without using the test set |
+| 5 | each model | `'test'` | Final evaluation on the test set (run once) |
+| 6 | each model | `'visualize'` | Images of the test predictions |
 
-```bibtex
-@article{pourrasoulouzi2026edgeaware,
-  author  = {Pourrasoul Ouzi, Hamideh and Jonsson, Marie and Tarkian, Mehdi},
-  title   = {Edge-aware graph neural networks for line-level segmentation of mechanical drawings},
-  journal = {Advanced Engineering Informatics},
-  year    = {2026}
-}
-```
+All actions are described at the top of each `settings.py`.
+
+---
 
 ## Licence
 
-MIT, see `LICENSE`.
+This project is released under the MIT Licence. See [`LICENSE`](LICENSE).
