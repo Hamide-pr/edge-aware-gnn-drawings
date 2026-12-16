@@ -1,0 +1,13 @@
+numpy
+scipy
+opencv-python
+pymupdf
+pikepdf
+pillow
+ezdxf
+matplotlib
+cupy-cuda12x
+torch
+torch_geometric
+optuna
+tensorboard
