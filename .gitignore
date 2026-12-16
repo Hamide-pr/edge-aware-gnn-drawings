@@ -1,0 +1,21 @@
+# Data and results (confidential, never commit)
+data/
+output/
+model_learning/datasets/
+model_learning/*/experiments/
+model_learning/*/plots/
+model_learning/*/test_results/
+*.pdf
+*.dxf
+*.DXF
+*.npz
+*.npy
+*.pt
+*.pth
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
